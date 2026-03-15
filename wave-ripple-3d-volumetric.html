@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Volumetric Wave Explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@100;400&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#fff;color:#023e8a;font-family:'Roboto',sans-serif;font-weight:400;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:100%;max-width:1200px;padding:28px 24px 10px;display:flex;flex-direction:column;gap:4px}
+h1{font-size:clamp(18px,2.5vw,26px);font-weight:100;letter-spacing:.08em;color:#023e8a}
+.subtitle{font-size:clamp(11px,1.4vw,13px);font-weight:100;color:#0077b6;letter-spacing:.06em}
+.main{width:100%;max-width:1200px;padding:10px 24px 40px;display:flex;flex-direction:column;gap:16px}
+.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.ctrl-group{display:flex;align-items:center;gap:8px}
+label{font-size:12px;font-weight:100;color:#0077b6;letter-spacing:.05em;text-transform:uppercase}
+select{font-family:'Roboto',sans-serif;font-size:12px;font-weight:400;color:#023e8a;background:#f0f8ff;border:1px solid #90b8c8;border-radius:4px;outline:none;padding:4px 8px;cursor:pointer}
+input[type=range]{-webkit-appearance:none;width:100px;height:3px;background:#90b8c8;border:none;padding:0;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#0077b6;cursor:pointer}
+button{font-family:'Roboto',sans-serif;font-size:12px;font-weight:400;color:#fff;background:#0077b6;border:none;border-radius:4px;padding:5px 14px;cursor:pointer;letter-spacing:.04em;transition:background .15s}
+button:hover{background:#023e8a}
+.canvas-wrap{position:relative;width:100%;border-radius:8px;overflow:hidden;background:#f4f8ff;border:1px solid #90b8c8}
+canvas#c{display:block;width:100%;height:auto}
+.overlay{position:absolute;top:12px;right:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.badge{font-size:10px;font-weight:100;color:#023e8a;letter-spacing:.08em;background:rgba(255,255,255,.82);border:1px solid #90b8c8;padding:3px 8px;border-radius:3px;pointer-events:none}
+.hint{font-size:11px;font-weight:100;color:#0077b6;text-align:center;letter-spacing:.04em}
+.info-panel{background:#f0f8ff;border:1px solid #90b8c8;border-radius:8px;padding:18px 22px;display:none;flex-direction:column;gap:10px}
+.info-panel.open{display:flex}
+.info-title{font-size:13px;font-weight:400;color:#023e8a;letter-spacing:.06em;text-transform:uppercase}
+.info-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+@media(max-width:700px){.info-grid{grid-template-columns:1fr}}
+.info-block h4{font-size:11px;font-weight:400;color:#0077b6;text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}
+.info-block p,.info-block li{font-size:12px;font-weight:100;color:#023e8a;line-height:1.6}
+.info-block ul{padding-left:14px}
+.eq{font-family:monospace;font-size:11px;background:rgba(0,119,182,.08);padding:4px 8px;border-radius:4px;color:#023e8a;margin-top:4px;display:inline-block}
+</style>
+</head>
+<body>
+<header>
+  <h1>3D Volumetric Wave Explorer</h1>
+  <div class="subtitle">Pressure waves propagating through fluid volume &nbsp;·&nbsp; 3D finite-difference simulation</div>
+</header>
+<div class="main">
+  <div class="controls">
+    <div class="ctrl-group">
+      <label>Vessel</label>
+      <select id="shapeSelect">
+        <option value="cylinder" selected>Cylindrical</option>
+        <option value="sphere">Spherical</option>
+        <option value="cube">Cubic</option>
+        <option value="hexprism">Hexagonal Prism</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>Speed</label>
+      <input type="range" id="speedRange" min="0.10" max="0.50" step="0.01" value="0.28">
+    </div>
+    <div class="ctrl-group">
+      <label>Damping</label>
+      <input type="range" id="dampRange" min="0.990" max="0.9999" step="0.0001" value="0.9985">
+    </div>
+    <div class="ctrl-group">
+      <label>Y Slice</label>
+      <input type="range" id="sliceRange" min="0.05" max="0.95" step="0.01" value="0.50">
+    </div>
+    <div class="ctrl-group">
+      <label>Viscosity</label>
+      <input type="range" id="fluidRange" min="0" max="1" step="0.01" value="0">
+      <span id="fluidLabel" style="font-size:11px;font-weight:100;color:#0077b6;min-width:56px">Water</span>
+    </div>
+    <div class="ctrl-group">
+      <label>Force</label>
+      <input type="range" id="forceRange" min="1" max="10" step="0.5" value="5">
+      <span id="forceLabel" style="font-size:11px;font-weight:100;color:#0077b6;min-width:32px">5 N</span>
+    </div>
+    <button id="resetBtn">Reset waves</button>
+  </div>
+  <div class="canvas-wrap" id="cWrap">
+    <canvas id="c"></canvas>
+    <div class="overlay">
+      <div class="badge" id="fpsBadge">-- fps</div>
+      <div class="badge" id="gridBadge">48³ · 110k voxels</div>
+      <div class="badge" id="fluidBadge">Fluid 100%</div>
+    </div>
+  </div>
+  <div class="hint">Click inside vessel to inject a pressure pulse &nbsp;·&nbsp; Drag to orbit &nbsp;·&nbsp; Click below for physics</div>
+  <div class="info-panel" id="infoPanel">
+    <div class="info-title" id="infoTitle">3D Wave Equation</div>
+    <div class="info-grid" id="infoGrid"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── Constants ────────────────────────────────────────────────────────────────
+const N       = 48;
+const HALF    = N >> 1;
+const NNN     = N * N * N;
+const R_SCENE = 1.0;
+const H_VES   = 1.8;
+const WSCALE  = 0.22;   // wave pressure → visual height
+const G       = N - 2;  // interior grid vertices per axis
+
+// ─── Fluid presets (wave speed c=√(K/ρ), damping via viscosity) ───────────────
+// Water:     c ≈ 1480 m/s, low viscosity (1 cP),  fast propagation
+// Olive oil: c ≈  1430 m/s but higher ρ/lower K ratio in normalised sim → slower
+const FLUID_PRESETS = {
+  water:    { c0: 0.28, damp: 0.9985, amp: 18, label: 'Water' },
+  oliveoil: { c0: 0.16, damp: 0.9965, amp: 10, label: 'Olive Oil' }
+};
+let fluidT = 0;          // 0 = water, 1 = olive oil (continuous)
+let injectAmp = FLUID_PRESETS.water.amp;
+// forceMultiplier scales ONLY user-click injections (not auto-inject / particle splashes)
+// Slider 1-10 N, default 5 N → multiplier = value/5 → 5 N = ×1.0 baseline
+let forceMultiplier = 1.0;
+
+// Lerp fluid params from t=0 (water) to t=1 (olive oil)
+function applyFluid(t){
+  fluidT = t;
+  const w = FLUID_PRESETS.water, o = FLUID_PRESETS.oliveoil;
+  const c0  = w.c0   + (o.c0   - w.c0)   * t;
+  const dmp = w.damp + (o.damp - w.damp) * t;
+  injectAmp = w.amp  + (o.amp  - w.amp)  * t;
+  // Drive the speed/damp sliders so they stay in sync
+  document.getElementById('speedRange').value = c0.toFixed(3);
+  document.getElementById('dampRange').value  = dmp.toFixed(4);
+  sim.damp = dmp;
+  sim._buildC2();
+  // Update label: 0='Water', 0.5='Mixed', 1='Olive Oil'
+  const lbl = t < 0.15 ? 'Water'
+            : t > 0.85 ? 'Olive Oil'
+            : `Mix ${Math.round(t*100)}%`;
+  document.getElementById('fluidLabel').textContent = lbl;
+}
+
+// ─── Physics info ─────────────────────────────────────────────────────────────
+const INFO = {
+  cylinder:{title:'Cylindrical Vessel — 3D Wave Modes',blocks:[
+    {h:'Governing Equation',body:`<div class='eq'>∂²u/∂t² = c²(∂²u/∂x² + ∂²u/∂y² + ∂²u/∂z²)</div><p style='margin-top:6px'>u(x,y,z,t) is pressure deviation throughout the full volume. The Y-slice you see is one cross-section of this 3D field.</p>`},
+    {h:'Eigenmodes',body:`<p>Modes labelled (m,n,p): m=azimuthal, n=radial, p=axial. Radial functions: Bessel J<sub>m</sub>(k<sub>mn</sub>r). Axial: sin(pπz/L). Different slices reveal different axial harmonics.</p>`},
+    {h:'Real-world analogy',body:`<ul><li>Hydraulic pressure pulses in pipes</li><li>Ultrasonic resonance in cylindrical tanks</li><li>Sonar wave propagation in submarine hulls</li></ul>`}
+  ]},
+  sphere:{title:'Spherical Vessel — 3D Wave Modes',blocks:[
+    {h:'Governing Equation',body:`<div class='eq'>∂²u/∂t² = c²∇²u &nbsp;(spherical coords)</div><p style='margin-top:6px'>Separable as R(r)·Y<sub>l</sub><sup>m</sup>(θ,φ). Radial part: Bessel-j<sub>l</sub>(kr).</p>`},
+    {h:'Eigenmodes',body:`<p>Spherical harmonics Y<sub>l</sub><sup>m</sup>. l=0: breathing (monopole). l=1: dipole sloshing. l=2: quadrupole. Horizontal slice captures a latitude of the standing pattern.</p>`},
+    {h:'Real-world analogy',body:`<ul><li>Acoustic resonance in spherical pressure vessels</li><li>Seismic P-wave trapping in spherical cavities</li><li>MRI pulse propagation in phantom spheres</li></ul>`}
+  ]},
+  cube:{title:'Cubic Vessel — 3D Wave Modes',blocks:[
+    {h:'Governing Equation',body:`<div class='eq'>u<sub>mnp</sub> = sin(mπx/a)·sin(nπy/a)·sin(pπz/a)</div><p style='margin-top:6px'>Fully separable in Cartesian coordinates. Each integer triple (m,n,p) is an independent eigenmode.</p>`},
+    {h:'Eigenmodes',body:`<p>Frequencies f<sub>mnp</sub> = (c/2a)√(m²+n²+p²). Degenerate modes have same frequency but different spatial patterns — visible at different Y-slices.</p>`},
+    {h:'Real-world analogy',body:`<ul><li>Room acoustics — Schroeder frequency</li><li>Microwave resonant cavities</li><li>Pressure shock waves in cubic vessels</li></ul>`}
+  ]},
+  hexprism:{title:'Hexagonal Prism — 3D Wave Modes',blocks:[
+    {h:'Governing Equation',body:`<div class='eq'>∂²u/∂t² = c²∇²u &nbsp;(numerical)</div><p style='margin-top:6px'>No analytic closed form. D₆h symmetry group classifies modes into irreducible representations.</p>`},
+    {h:'Eigenmodes',body:`<p>Horizontal modes inherit 2D hexagonal eigenmodes. Vertical factor: sin(pπz/H). Low-order modes show 6-fold rotational symmetry in each cross-section.</p>`},
+    {h:'Real-world analogy',body:`<ul><li>Acoustic resonance in honeycomb fuel cells</li><li>Pressure oscillations in nuclear fuel rod assemblies</li><li>Architectural hexagonal hall acoustics</li></ul>`}
+  ]}
+};
+
+// Fluid info is generated dynamically from fluidT at call time (see showInfoPanel)
+
+function showInfoPanel(shape) {
+  const info = INFO[shape];
+  document.getElementById('infoTitle').textContent = info.title;
+  const grid = document.getElementById('infoGrid');
+  grid.innerHTML = '';
+  info.blocks.forEach(b => {
+    const d = document.createElement('div');
+    d.className = 'info-block';
+    d.innerHTML = `<h4>${b.h}</h4>${b.body}`;
+    grid.appendChild(d);
+  });
+  // Append live fluid physics block (interpolated from fluidT)
+  const w = FLUID_PRESETS.water, o = FLUID_PRESETS.oliveoil;
+  const c0  = (w.c0   + (o.c0   - w.c0)   * fluidT).toFixed(3);
+  const dmp = (w.damp + (o.damp - w.damp) * fluidT).toFixed(4);
+  const visc = Math.round(1 + (80 - 1) * fluidT);   // 1 cP → 80 cP
+  const fluidName = fluidT < 0.15 ? 'Water'
+                  : fluidT > 0.85 ? 'Olive Oil'
+                  : `Fluid blend (${Math.round(fluidT*100)}% oil)`;
+  const fb = document.createElement('div');
+  fb.className = 'info-block';
+  fb.innerHTML = `<h4>Fluid: ${fluidName}</h4>
+    <div class='eq'>c₀ = ${c0} &nbsp;·&nbsp; damp = ${dmp}</div>
+    <p style='margin-top:6px'>η ≈ ${visc} cP — ${visc < 10 ? 'fast, crisp fronts' : visc < 40 ? 'moderate attenuation' : 'heavy damping, slow decay'}. Wave speed c = √(K/ρ); viscosity raises damping coefficient.</p>`;
+  grid.appendChild(fb);
+  document.getElementById('infoPanel').classList.add('open');
+}
+
+// ─── 3D Wave Simulation ───────────────────────────────────────────────────────
+class WaveSim3D {
+  constructor(shape) {
+    this.shape = shape;
+    this.c2   = new Float32Array(NNN);
+    this.u    = new Float32Array(NNN);
+    this.up   = new Float32Array(NNN);
+    this.un   = new Float32Array(NNN);
+    this.mask       = new Uint8Array(NNN);
+    this.bottomEdge = new Uint8Array(NNN); // 1 = inside cell whose y-1 neighbour is outside
+    this.topY       = new Uint8Array(N*N); // topY[z*N+x] = topmost inside y for column (x,z)
+    this.damp = parseFloat(document.getElementById('dampRange').value);
+    this._buildMask(shape);
+    this._buildC2();
+  }
+  idx(x,y,z){ return z*N*N + y*N + x; }
+  _buildMask(shape){
+    for(let z=0;z<N;z++) for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+      const dx=(x-HALF)/HALF, dy=(y-HALF)/HALF, dz=(z-HALF)/HALF;
+      const R=0.88; let ins=false;
+      if     (shape==='sphere')   ins=dx*dx+dy*dy+dz*dz<R*R;
+      else if(shape==='cylinder') ins=dx*dx+dz*dz<R*R && Math.abs(dy)<R;
+      else if(shape==='cube')    {const hw=R/Math.SQRT2; ins=Math.abs(dx)<hw&&Math.abs(dy)<hw&&Math.abs(dz)<hw;}
+      else                       {const ax=Math.abs(dx),az=Math.abs(dz),rr=R*0.9; ins=ax<=rr*0.866&&az*1.732+ax<=rr*1.732&&Math.abs(dy)<R*0.85;}
+      this.mask[this.idx(x,y,z)] = ins ? 1 : 0;
+    }
+    // Rigid-floor map: inside cells whose y-1 neighbour is outside → Neumann BC
+    this.bottomEdge.fill(0);
+    for(let z=1;z<N-1;z++) for(let y=1;y<N-1;y++) for(let x=1;x<N-1;x++){
+      const i=this.idx(x,y,z);
+      if(this.mask[i] && !this.mask[this.idx(x,y-1,z)]) this.bottomEdge[i]=1;
+    }
+    // Top-cell lookup: fastest y iteration in checkOverflow — O(N²) not O(N³)
+    this.topY.fill(0);
+    for(let z=1;z<N-1;z++) for(let x=1;x<N-1;x++){
+      for(let y=N-2;y>=1;y--){
+        if(this.mask[this.idx(x,y,z)]){ this.topY[z*N+x]=y; break; }
+      }
+    }
+  }
+  _buildC2(){
+    const c0 = parseFloat(document.getElementById('speedRange').value);
+    for(let i=0;i<NNN;i++){
+      if(!this.mask[i]){this.c2[i]=0;continue;}
+      const x=i%N, y=Math.floor(i/N)%N, z=Math.floor(i/(N*N));
+      const dx=(x-HALF)/HALF, dy=(y-HALF)/HALF, dz=(z-HALF)/HALF;
+      this.c2[i] = c0*c0*(1+0.1*(dx*dx+dy*dy+dz*dz));
+    }
+  }
+  inject(nx,ny,nz,amp=38){
+    const ix=Math.round((nx*0.5+0.5)*N);
+    const iy=Math.round((ny*0.5+0.5)*N);
+    const iz=Math.round((nz*0.5+0.5)*N);
+    const sr=Math.max(2,Math.floor(N*0.08));
+    for(let dz=-sr;dz<=sr;dz++) for(let dy=-sr;dy<=sr;dy++) for(let dx=-sr;dx<=sr;dx++){
+      const x=ix+dx, y=iy+dy, z=iz+dz;
+      if(x<1||x>=N-1||y<1||y>=N-1||z<1||z>=N-1) continue;
+      const i=this.idx(x,y,z);
+      if(!this.mask[i]) continue;
+      this.u[i] += amp*Math.exp(-(dx*dx+dy*dy+dz*dz)/(2*sr*sr*0.35));
+    }
+  }
+  reset(){ this.u.fill(0); this.up.fill(0); this.un.fill(0); }
+  step(){
+    const d=this.damp;
+    for(let z=1;z<N-1;z++) for(let y=1;y<N-1;y++) for(let x=1;x<N-1;x++){
+      const i=this.idx(x,y,z);
+      if(!this.mask[i]){this.un[i]=0;continue;}
+      // Neumann BC at rigid floor: ghost cell below = this cell → ∂u/∂y=0 (pressure antinode, no phase inversion)
+      const yDn = this.bottomEdge[i] ? this.u[i] : this.u[i-N];
+      const lap=this.u[i-1]+this.u[i+1]+yDn+this.u[i+N]+this.u[i-N*N]+this.u[i+N*N]-6*this.u[i];
+      this.un[i]=(2*this.u[i]-this.up[i]+this.c2[i]*lap)*d;
+    }
+    const tmp=this.up; this.up=this.u; this.u=this.un; this.un=tmp;
+  }
+}
+
+// ─── THREE.js Setup ───────────────────────────────────────────────────────────
+const canvas   = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0xf4f8ff, 1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene  = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f8ff);
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
+let camRotX = 0.55, camRotY = 0.45;
+const CAM_DIST = 4.2;
+function updateCamera(){
+  camera.position.set(
+    CAM_DIST*Math.cos(camRotX)*Math.sin(camRotY),
+    CAM_DIST*Math.sin(camRotX),
+    CAM_DIST*Math.cos(camRotX)*Math.cos(camRotY)
+  );
+  camera.lookAt(0,0,0);
+}
+updateCamera();
+
+// Lighting
+scene.add(new THREE.AmbientLight(0xd0e8ff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.position.set(3,5,4); scene.add(sun);
+const fill = new THREE.DirectionalLight(0x8cb4d4, 0.35);
+fill.position.set(-2,1,-3); scene.add(fill);
+
+// ─── Wave height-field mesh ───────────────────────────────────────────────────
+// PlaneGeometry(W, H, segsX, segsZ) in XY plane, rotated to be horizontal
+const waveGeom = new THREE.PlaneGeometry(2.0, 2.0, G-1, G-1);
+waveGeom.rotateX(-Math.PI/2);  // now horizontal in XZ plane, Y=up
+
+// CanvasTexture: G×G pixels, alpha=0 outside vessel → perfectly clips to any shape
+const sliceCanvas = document.createElement('canvas');
+sliceCanvas.width = G; sliceCanvas.height = G;
+const sliceCtx = sliceCanvas.getContext('2d');
+const sliceTex = new THREE.CanvasTexture(sliceCanvas);
+sliceTex.generateMipmaps = false;
+sliceTex.minFilter = THREE.LinearFilter;
+sliceTex.magFilter = THREE.LinearFilter;
+
+const waveMat = new THREE.MeshPhongMaterial({
+  map: sliceTex,
+  shininess: 80,
+  specular: new THREE.Color(0x80c8ff),
+  transparent: true,
+  side: THREE.DoubleSide
+});
+const waveMesh = new THREE.Mesh(waveGeom, waveMat);
+scene.add(waveMesh);
+
+// ─── Vessel mesh ──────────────────────────────────────────────────────────────
+const vesselGroup = new THREE.Group();
+scene.add(vesselGroup);
+
+const vesselMat = new THREE.MeshPhongMaterial({
+  color: 0x0077b6, transparent:true, opacity:0.09,
+  side:THREE.DoubleSide, depthWrite:false,
+  shininess:120, specular:new THREE.Color(0x44aadd)
+});
+const edgeMat = new THREE.LineBasicMaterial({
+  color:0x023e8a, transparent:true, opacity:0.5
+});
+
+function buildVessel(shape){
+  while(vesselGroup.children.length) vesselGroup.remove(vesselGroup.children[0]);
+  let geom;
+  if     (shape==='sphere')   geom=new THREE.SphereGeometry(R_SCENE,32,24);
+  else if(shape==='cylinder') geom=new THREE.CylinderGeometry(R_SCENE,R_SCENE,H_VES,64,1,false);
+  else if(shape==='cube')    {const hw=R_SCENE/Math.SQRT2; geom=new THREE.BoxGeometry(hw*2,H_VES,hw*2);}
+  else                       {geom=new THREE.CylinderGeometry(R_SCENE,R_SCENE,H_VES*0.88,6,1,false); geom.rotateY(Math.PI/6);}
+  vesselGroup.add(new THREE.Mesh(geom, vesselMat));
+  vesselGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom,10), edgeMat));
+}
+
+// ─── Simulation state ─────────────────────────────────────────────────────────
+let currentShape = 'cylinder';
+let sim = new WaveSim3D(currentShape);
+buildVessel(currentShape);
+
+// ─── Fluid dynamics: rigid floor BC + overflow particle system ────────────────
+// Overflow fires when top-surface wave pressure exceeds OVERFLOW_THRESHOLD.
+// Escaping fluid becomes ballistic particles (gravity) that re-inject on re-entry.
+// fluidLevel tracks cumulative loss; displayed as a badge.
+
+const OVERFLOW_THRESHOLD  = 8.0;   // sim pressure units → calibrated to injectAmp≈18
+const MAX_SPAWNS_PER_FRAME = 4;
+const MAX_PARTICLES        = 200;
+const GRAV                 = 0.004; // scene units/frame² (≈ visually pleasing arc ~35 frames)
+const VESSEL_TOP_Y         =  H_VES * 0.5;   //  0.9 in scene coords
+const VESSEL_BOT_Y         = -H_VES * 0.5;   // -0.9
+
+// SOA particle arrays (faster than array-of-objects)
+const pPos = new Float32Array(MAX_PARTICLES * 3);
+const pVel = new Float32Array(MAX_PARTICLES * 3);
+const pAge = new Uint16Array(MAX_PARTICLES);
+const pMax = new Uint16Array(MAX_PARTICLES);
+let   pCount = 0;
+
+let fluidLevel = 1.0;
+
+// THREE.js Points renderer for droplets
+const partGeo = new THREE.BufferGeometry();
+const partBuf = new Float32Array(MAX_PARTICLES * 3);
+partGeo.setAttribute('position', new THREE.BufferAttribute(partBuf, 3));
+partGeo.setDrawRange(0, 0);
+const partMat = new THREE.PointsMaterial({
+  color: 0x0099cc, size: 0.055, transparent: true, opacity: 0.85,
+  sizeAttenuation: true, depthWrite: false
+});
+const partPoints = new THREE.Points(partGeo, partMat);
+scene.add(partPoints);
+
+// Box-Muller Gaussian sample (for realistic spray randomisation)
+function gasdev(){
+  return Math.sqrt(-2*Math.log(Math.random()+1e-10)) * Math.cos(2*Math.PI*Math.random());
+}
+
+function spawnParticle(sx, sy, sz, vx, vy, vz){
+  if(pCount >= MAX_PARTICLES) return;
+  const k = pCount++;
+  pPos[k*3]=sx; pPos[k*3+1]=sy; pPos[k*3+2]=sz;
+  pVel[k*3]=vx; pVel[k*3+1]=vy; pVel[k*3+2]=vz;
+  pAge[k]=0;
+  pMax[k] = 55 + Math.floor(Math.random()*75); // 55-130 frames lifetime
+}
+
+// Scan top surface: O(N²) via precomputed topY lookup
+function checkOverflow(){
+  if(fluidLevel <= 0.05) return;
+  // Viscosity raises overflow threshold (denser/stickier = harder to spill)
+  const thr = OVERFLOW_THRESHOLD * (1.0 + fluidT * 0.8) * (0.75 + 0.5*Math.random());
+  let spawns = 0;
+  for(let z=1; z<N-1 && spawns<MAX_SPAWNS_PER_FRAME; z++){
+    for(let x=1; x<N-1 && spawns<MAX_SPAWNS_PER_FRAME; x++){
+      const topY = sim.topY[z*N+x];
+      if(!topY) continue;                      // column entirely outside vessel
+      const i = sim.idx(x, topY, z);
+      if(sim.u[i] <= thr) continue;            // pressure below overflow threshold
+
+      // Overflow event ─────────────────────────────────────────────────────
+      // Scene position of the escaping cell
+      const sx = ((x/(N-1)) - 0.5) * 2.0 * R_SCENE;
+      const sz = ((z/(N-1)) - 0.5) * 2.0 * R_SCENE;
+
+      // Outward spray: angle away from centre + Gaussian noise
+      const angle  = Math.atan2(sz, sx) + gasdev() * 0.45;
+      const spd    = 0.022 + 0.022 * Math.abs(gasdev());
+      const vx     = Math.cos(angle) * spd * (0.5 + 0.5*Math.random());
+      const vy     = 0.052 + 0.038 * Math.random() + 0.012 * Math.abs(gasdev());
+      const vz_    = Math.sin(angle) * spd * (0.5 + 0.5*Math.random());
+
+      spawnParticle(sx, VESSEL_TOP_Y, sz, vx, vy, vz_);
+
+      // Bleed pressure at the escape point (energy leaves with the droplet)
+      sim.u[i] *= 0.60 + 0.25 * Math.random();
+
+      // Decrease fluid level (each droplet ≈ a tiny fraction of total volume)
+      fluidLevel = Math.max(0.05, fluidLevel - 0.0014 * (1 + 0.6*Math.random()));
+      spawns++;
+    }
+  }
+}
+
+// Advance particles one frame; compact dead ones; re-inject splash on re-entry
+function updateParticles(){
+  let alive = 0;
+  for(let i=0; i<pCount; i++){
+    const prevY = pPos[i*3+1];          // y at start of frame (before update)
+
+    // Ballistic integration
+    pVel[i*3+1] -= GRAV;
+    pPos[i*3]   += pVel[i*3];
+    pPos[i*3+1] += pVel[i*3+1];
+    pPos[i*3+2] += pVel[i*3+2];
+    pAge[i]++;
+
+    const y = pPos[i*3+1];
+
+    // Splash re-injection: droplet crossing back down through the vessel top surface
+    if(prevY >= VESSEL_TOP_Y && y < VESSEL_TOP_Y){
+      const nx = pPos[i*3]   / R_SCENE;
+      const nz = pPos[i*3+2] / R_SCENE;
+      // Only inject if it falls back inside the vessel horizontal footprint
+      if(nx*nx + nz*nz < 1.1){
+        sim.inject(nx, 0.82, nz, injectAmp * (0.14 + 0.36*Math.random()));
+      }
+    }
+
+    const dead = pAge[i] >= pMax[i] || y < VESSEL_BOT_Y - 0.35;
+    if(!dead){
+      if(alive !== i){
+        pPos[alive*3]=pPos[i*3]; pPos[alive*3+1]=y; pPos[alive*3+2]=pPos[i*3+2];
+        pVel[alive*3]=pVel[i*3]; pVel[alive*3+1]=pVel[i*3+1]; pVel[alive*3+2]=pVel[i*3+2];
+        pAge[alive]=pAge[i]; pMax[alive]=pMax[i];
+      }
+      alive++;
+    }
+  }
+  pCount = alive;
+
+  // Upload live positions to GPU
+  for(let i=0; i<pCount; i++){
+    partBuf[i*3]=pPos[i*3]; partBuf[i*3+1]=pPos[i*3+1]; partBuf[i*3+2]=pPos[i*3+2];
+  }
+  partGeo.attributes.position.needsUpdate = true;
+  partGeo.setDrawRange(0, pCount);
+
+  // Update fluid level badge
+  document.getElementById('fluidBadge').textContent = 'Fluid ' + Math.round(fluidLevel*100) + '%';
+}
+
+function resetFluid(){
+  fluidLevel = 1.0;
+  pCount = 0;
+  partGeo.setDrawRange(0, 0);
+  partGeo.attributes.position.needsUpdate = true;
+  document.getElementById('fluidBadge').textContent = 'Fluid 100%';
+}
+
+// ─── Wave mesh update ─────────────────────────────────────────────────────────
+// Two passes per frame:
+//   1. Vertex Y positions → height field (3D ripple topology)
+//   2. Canvas pixels → colour + alpha=0 outside vessel (exact shape clipping)
+function updateWaveMesh(iy){
+  const pos = waveGeom.attributes.position;
+
+  // Slide the plane to the Y-slice position
+  waveMesh.position.y = ((iy/(N-1)) - 0.5) * H_VES;
+
+  // Build canvas pixel data
+  const imgData = sliceCtx.createImageData(G, G);
+  const d = imgData.data;
+
+  for(let j=0; j<G; j++){
+    for(let i=0; i<G; i++){
+      const s  = j*G + i;
+      const gx = i+1;   // x-coordinate in 3D array
+      const gz = j+1;   // z-coordinate in 3D array
+      // Correct index: idx(x=gx, y=iy, z=gz) = gz*N²+iy*N+gx
+      const gi = gz*N*N + iy*N + gx;
+      const p  = s*4;
+
+      const inside = sim.mask[gi] === 1;
+      const v      = inside ? sim.u[gi] : 0;
+
+      // Height displacement — inside only
+      pos.setY(s, inside ? v * WSCALE : 0);
+
+      if(!inside){
+        // alpha=0 → fully transparent, no grey square artefact
+        d[p]=0; d[p+1]=0; d[p+2]=0; d[p+3]=0;
+      } else {
+        const t = Math.max(-1, Math.min(1, v * 3.5));
+        if(t < 0){
+          const f = -t;
+          d[p+0] = Math.round(221*(1-f));
+          d[p+1] = Math.round(237*(1-f) + 13*f);
+          d[p+2] = Math.round(255*(1-f) + 87*f);
+        } else {
+          const f = t;
+          d[p+0] = Math.round(221*(1-f));
+          d[p+1] = Math.round(237*(1-f) + 140*f);
+          d[p+2] = Math.round(255);
+        }
+        // alpha: fully opaque inside, with slight tint even at rest so the
+        // interior is always visible (not invisible when waves are zero)
+        d[p+3] = Math.round(60 + Math.min(195, Math.abs(v) * 120));
+      }
+    }
+  }
+
+  sliceCtx.putImageData(imgData, 0, 0);
+  sliceTex.needsUpdate = true;
+  pos.needsUpdate = true;
+  waveGeom.computeVertexNormals();
+}
+
+// ─── Resize ───────────────────────────────────────────────────────────────────
+function resize(){
+  const w = document.getElementById('cWrap').clientWidth;
+  const h = Math.floor(w * 0.56);
+  canvas.width = w; canvas.height = h;
+  canvas.style.height = h + 'px';
+  renderer.setSize(w, h, false);
+  camera.aspect = w/h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ─── Orbit + click interaction ────────────────────────────────────────────────
+let dragging=false, lastMX=0, lastMY=0;
+
+canvas.addEventListener('mousedown', e=>{
+  dragging=true; lastMX=e.clientX; lastMY=e.clientY;
+});
+canvas.addEventListener('mousemove', e=>{
+  if(!dragging) return;
+  camRotY += (e.clientX-lastMX)*0.012;
+  camRotX += (e.clientY-lastMY)*0.010;
+  camRotX  = Math.max(-1.3, Math.min(1.3, camRotX));
+  lastMX=e.clientX; lastMY=e.clientY;
+  updateCamera();
+});
+canvas.addEventListener('mouseup', e=>{
+  const dx=e.clientX-lastMX, dy=e.clientY-lastMY;
+  if(Math.abs(dx)<4 && Math.abs(dy)<4){
+    // Project click to the current wave-plane Y level
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX-rect.left)/rect.width*2-1;
+    const my = -((e.clientY-rect.top)/rect.height*2-1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(mx,my), camera);
+    const planeY = waveMesh.position.y;
+    if(Math.abs(ray.ray.direction.y) > 0.001){
+      const t2 = (planeY - ray.ray.origin.y) / ray.ray.direction.y;
+      if(t2 > 0){
+        const wx = ray.ray.origin.x + ray.ray.direction.x*t2;
+        const wz = ray.ray.origin.z + ray.ray.direction.z*t2;
+        const sliceY = parseFloat(document.getElementById('sliceRange').value);
+        sim.inject(wx/R_SCENE, sliceY*2-1, wz/R_SCENE, injectAmp * forceMultiplier);
+      }
+    }
+    showInfoPanel(currentShape);
+  }
+  dragging=false;
+});
+canvas.addEventListener('mouseleave', ()=>{ dragging=false; });
+canvas.addEventListener('touchstart', e=>{
+  const t=e.touches[0]; dragging=true; lastMX=t.clientX; lastMY=t.clientY;
+},{passive:true});
+canvas.addEventListener('touchmove', e=>{
+  if(!dragging) return;
+  const t=e.touches[0];
+  camRotY+=(t.clientX-lastMX)*0.012; camRotX+=(t.clientY-lastMY)*0.010;
+  camRotX=Math.max(-1.3,Math.min(1.3,camRotX));
+  lastMX=t.clientX; lastMY=t.clientY; updateCamera();
+},{passive:true});
+canvas.addEventListener('touchend', e=>{
+  const t=e.changedTouches[0];
+  if(Math.abs(t.clientX-lastMX)<5&&Math.abs(t.clientY-lastMY)<5) sim.inject(0,0,0,injectAmp*forceMultiplier);
+  dragging=false;
+});
+
+// ─── Controls ─────────────────────────────────────────────────────────────────
+document.getElementById('shapeSelect').addEventListener('change', function(){
+  currentShape = this.value;
+  sim = new WaveSim3D(currentShape);
+  buildVessel(currentShape);
+  resetFluid();
+  setTimeout(()=>sim.inject(0,0.1,0,injectAmp), 300);
+});
+document.getElementById('speedRange').addEventListener('input', ()=>sim._buildC2());
+document.getElementById('dampRange').addEventListener('input', function(){
+  sim.damp = parseFloat(this.value);
+});
+document.getElementById('forceRange').addEventListener('input', function(){
+  forceMultiplier = parseFloat(this.value) / 5;   // 5 N = ×1.0 baseline
+  document.getElementById('forceLabel').textContent = parseFloat(this.value).toFixed(1) + ' N';
+});
+document.getElementById('fluidRange').addEventListener('input', function(){
+  applyFluid(parseFloat(this.value));
+  if(document.getElementById('infoPanel').classList.contains('open')){
+    showInfoPanel(currentShape);
+  }
+});
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  sim.reset();   // still water
+  resetFluid();  // restore level, clear particles
+});
+document.getElementById('infoPanel').addEventListener('click', ()=>{
+  document.getElementById('infoPanel').classList.remove('open');
+});
+
+// ─── Render loop ──────────────────────────────────────────────────────────────
+const STEPS_PER_FRAME = 3;
+let last=0, frames=0, fpsAcc=0;
+
+function frame(ts){
+  requestAnimationFrame(frame);
+  const dt = Math.min(ts-last, 50); last=ts;
+  fpsAcc+=dt; frames++;
+  if(fpsAcc>700){
+    document.getElementById('fpsBadge').textContent=(1000/(fpsAcc/frames)).toFixed(0)+' fps';
+    fpsAcc=0; frames=0;
+  }
+  for(let s=0;s<STEPS_PER_FRAME;s++) sim.step();
+  checkOverflow();    // scan top surface; spawn droplets on excess pressure
+  updateParticles();  // integrate gravity, re-inject on surface re-entry
+  const sliceY = parseFloat(document.getElementById('sliceRange').value);
+  const iy = Math.max(1, Math.min(N-2, Math.round(sliceY*(N-1))));
+  updateWaveMesh(iy);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+
+// Single pulse on load so there's something to see immediately
+setTimeout(()=>sim.inject(0, 0.1, 0, injectAmp), 500);
+</script>
+</body>
+</html>
